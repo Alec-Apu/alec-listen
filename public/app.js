@@ -286,7 +286,8 @@ for (const [type, label] of [['song', '歌曲'], ['playlist', '歌单']]) {
   button.onclick = () => { searchType = type; activePlaylist = null; for (const b of searchTypes.children) b.classList.toggle('active', b === button); if (currentQuery) search(currentQuery); };
   searchTypes.append(button);
 }
-$('#songGrid').before(searchTypes);
+// Keep search tabs above both results and errors, regardless of grid ordering.
+$('#songGrid').parentElement.insertBefore(searchTypes, $('#contentStatus'));
 function currentSong() { return queue[currentIndex]; }
 function renderPlayer() {
   const song = currentSong();

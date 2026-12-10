@@ -65,3 +65,18 @@ npm test
 检查真实音源、浏览器播放、下载、双浏览器同步、房间控制权限、收藏持久化，以及桌面和窄屏布局。此测试不需要 QQ 音乐账号密码出现在前端或测试文件中。
 
 浏览器测试需要可用的 QQMusicApi、Microsoft Edge，以及正在运行的本地服务。账号安全测试使用临时数据库；浏览器测试只向本地数据库写入测试账号，不应指向生产数据库。
+
+## QQMusicApi 搜索兼容修复
+
+如果音源 API 的 `/search/search_by_type` 因 `SearchByTypeResponse` 缺少字段返回 500，音乐站也会无法搜索歌曲和歌单。本次修复对 QQMusicApi 的搜索模型中可缺省的元数据提供默认值，核心歌曲编号、歌手、专辑和播放权限仍保留原有校验。
+
+在 QQMusicApi 主机上，用该项目的虚拟环境执行：
+
+```sh
+/opt/qqmusic-api/.venv/bin/python /path/to/alec-listen/ops/fix_qq_search.py /opt/qqmusic-api
+systemctl restart qqmusic-api.service
+```
+
+脚本会将原文件备份为 `qqmusic_api/models/search.py.before-search-fix`；可复制回 `search.py` 后重启以回滚。升级音源项目后先检查搜索是否已恢复，无需重复覆盖上游新代码。本站歌曲搜索另有同 API 的快捷搜索回退；歌单搜索使用修复后的完整搜索接口。
+
+线上搜索回归（真实音源、播放及歌单详情）：`node tests/search-live.mjs`。该脚本仅使用游客浏览器，不创建或修改生产账号。

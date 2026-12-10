@@ -111,8 +111,17 @@ app.get('/api/search', async (req, res) => {
   if (!q) return res.json({ songs: [], nextPage: -1, total: 0 });
   const page = Math.max(1, Math.min(100, Number(req.query.page) || 1));
   const playlist = req.query.type === 'playlist';
-  const data = await upstream('/search/search_by_type?' + new URLSearchParams({ keyword: q, search_type: playlist ? '3' : '0', num: '24', page: String(page), highlight: 'false' }));
-  res.json(playlist ? { playlists: (data.songlist || []).map(p => ({ id: String(p.id), title: p.title, cover: p.picurl, artist: p.nickname || '', count: p.songnum })), nextPage: data.nextpage, total: data.total_num } : { songs: remember(data.song || []), nextPage: data.nextpage, total: data.total_num });
+  try {
+    const data = await upstream('/search/search_by_type?' + new URLSearchParams({ keyword: q, search_type: playlist ? '3' : '0', num: '24', page: String(page), highlight: 'false' }));
+    res.json(playlist ? { playlists: (data.songlist || []).map(p => ({ id: String(p.id), title: p.title, cover: String(p.picurl || '').replace(/^http:/, 'https:'), artist: p.nickname || '', count: p.songnum })), nextPage: data.nextpage, total: data.total_num } : { songs: remember(data.song || []), nextPage: data.nextpage, total: data.total_num });
+  } catch (error) {
+    if (playlist) throw error;
+    const data = await upstream('/search/quick_search?keyword=' + encodeURIComponent(q));
+    const songs = (await Promise.all((data.song?.itemlist || []).slice(0, 8).map(async s => {
+      try { return await getTrack(s.mid); } catch { return null; }
+    }))).filter(Boolean);
+    res.json({ songs, nextPage: -1, total: songs.length });
+  }
 });
 app.get('/api/playlists/:id', async (req, res) => {
   if (!/^\d{1,20}$/.test(req.params.id)) return res.status(400).json({ error: '歌单编号无效' });
