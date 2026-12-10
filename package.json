@@ -1,0 +1,21 @@
+{
+  "name": "alec-listen",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node --test tests/auth.test.mjs && playwright test"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "file-type": "^22.3.0",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.6",
+    "sharp": "^0.35.6",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  }
+}

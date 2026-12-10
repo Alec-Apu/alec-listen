@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.*
+!.env.example
+data/*
+!data/.gitkeep
+*.log
+test-results/
+playwright-report/
+outputs/
+deploy-*.py
+fix-*.py
+update-*.py
+navbar-check.mjs
+verify-live.mjs
+*.sqlite3*
+*.tar.gz
