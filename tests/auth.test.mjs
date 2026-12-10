@@ -9,10 +9,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 
-async function harness(mailTransport) {
+async function harness(mailTransport, databasePath = ':memory:') {
   const app = express(); app.use(express.json());
   const mediaDirectory = mkdtempSync(path.join(tmpdir(), 'alec-account-test-'));
-  const auth = configureAuth(app, ':memory:', { mailTransport, mediaDirectory });
+  const auth = configureAuth(app, databasePath, { mailTransport, mediaDirectory });
   app.get('/protected', auth.requireUser, (req, res) => res.json({ user: req.user }));
   const server = createServer(app); server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -128,4 +128,37 @@ test('修改密码验证旧密码并撤销旧会话，邮箱更改必须验证�
     assert.equal((await h.call('/api/auth/login', { email: fields.email, password: body.currentPassword })).status, 401);
     assert.equal((await h.call('/api/auth/login', { email: body.email, password: body.currentPassword })).status, 200);
   } finally { await h.close(); }
+});
+
+test('收藏绑定账号、重复添加幂等、重启持久化且跨账号隔离', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'alec-favorites-test-'));
+  const database = path.join(directory, 'accounts.sqlite3');
+  const sent = [];
+  let h = await harness({ async sendMail(message) { sent.push(message); } }, database);
+  const first = { email: 'first@example.com', name: '听友一', password: 'test-password-2026' };
+  const second = { ...first, email: 'second@example.com', name: '听友二' };
+  const song = { mid: '0027oMO61wWi55', title: '测试歌曲', artist: '歌手', cover: 'javascript:alert(1)', duration: 180 };
+  try {
+    assert.equal((await h.call('/api/favorites')).status, 401);
+    assert.equal((await h.call('/api/favorites', { action: 'add', song })).status, 401);
+    const cookies = [];
+    for (const account of [first, second]) {
+      await h.call('/api/auth/send-code', { email: account.email });
+      const code = sent.at(-1).text.match(/\b\d{6}\b/)[0];
+      cookies.push((await h.call('/api/auth/register', { ...account, code })).cookie);
+    }
+    assert.equal((await h.call('/api/favorites', { action: 'add', song }, cookies[0])).data.songs.length, 1);
+    assert.equal((await h.call('/api/favorites', { action: 'add', song }, cookies[0])).data.songs.length, 1);
+    assert.equal((await h.call('/api/favorites', null, cookies[0])).data.songs[0].cover, '/assets/avatar.png');
+    assert.equal((await h.call('/api/favorites', null, cookies[1])).data.songs.length, 0);
+    await h.call('/api/favorites', { action: 'remove', mid: song.mid, user_id: 'other-account' }, cookies[1]);
+    assert.equal((await h.call('/api/favorites', null, cookies[0])).data.songs.length, 1);
+    const anotherSession = await h.call('/api/auth/login', first);
+    assert.equal((await h.call('/api/favorites', null, anotherSession.cookie)).data.songs[0].mid, song.mid);
+    assert.equal((await h.call('/api/favorites', { action: 'add', song: { mid: '../invalid', title: 'invalid' } }, cookies[0])).status, 400);
+    await h.close(); h = await harness(null, database);
+    assert.equal((await h.call('/api/favorites', null, anotherSession.cookie)).data.songs.length, 1);
+    assert.equal((await h.call('/api/favorites', { action: 'remove', mid: song.mid }, cookies[0])).data.songs.length, 0);
+    assert.equal((await h.call('/api/favorites', null, anotherSession.cookie)).data.songs.length, 0);
+  } finally { await h.close(); rmSync(directory, { recursive: true, force: true }); }
 });

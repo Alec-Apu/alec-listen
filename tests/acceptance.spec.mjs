@@ -17,7 +17,7 @@ async function loginContext(context) {
 }
 test.afterAll(() => {
   const db = new DatabaseSync('data/accounts.sqlite3');
-  db.exec("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE id LIKE 'browser-test-%'); DELETE FROM users WHERE id LIKE 'browser-test-%';");
+  db.exec("DELETE FROM favorites WHERE user_id IN (SELECT id FROM users WHERE id LIKE 'browser-test-%'); DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE id LIKE 'browser-test-%'); DELETE FROM users WHERE id LIKE 'browser-test-%';");
   db.close();
 });
 
@@ -228,4 +228,39 @@ test('个人中心保存名称、头像和主题，支持静音循环视频背�
   await page.locator('[data-profile-section="security"]').click();
   await expect(page.locator('#emailForm')).toBeVisible();
   await expect(page.locator('#passwordForm')).toBeAttached();
+});
+
+test('账号收藏跨浏览器同步、切换账号隔离，游客收藏可手动导入', async ({ browser, request }) => {
+  const accountCookie = verifiedTestSession();
+  const contexts = await Promise.all([browser.newContext(), browser.newContext(), browser.newContext()]);
+  const cookie = { name: 'alec_session', value: accountCookie, domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' };
+  await contexts[0].addCookies([cookie]); await contexts[1].addCookies([cookie]); await loginContext(contexts[2]);
+  try {
+    const [one, two, other] = await Promise.all(contexts.map(c => c.newPage()));
+    await one.goto('/'); await expect(one.locator('.song-card').first()).toBeVisible();
+    await one.locator('.song-card').first().getByRole('button', { name: '喜欢', exact: true }).click();
+    await expect(one.locator('.song-card').first().getByRole('button', { name: '取消喜欢', exact: true })).toBeVisible();
+    await two.goto('/'); await two.getByRole('button', { name: '我喜欢的', exact: true }).click();
+    await expect(two.locator('.song-card')).toHaveCount(1);
+    await other.goto('/'); await other.getByRole('button', { name: '我喜欢的', exact: true }).click();
+    await expect(other.locator('.song-card')).toHaveCount(0);
+    await two.locator('.song-card').first().getByRole('button', { name: '取消喜欢', exact: true }).click();
+    await expect(two.locator('.song-card')).toHaveCount(0);
+    await one.getByRole('button', { name: '我喜欢的', exact: true }).click();
+    await expect(one.locator('.song-card')).toHaveCount(0);
+    const song = (await (await request.get('/api/discover')).json()).songs[0];
+    await one.evaluate(song => localStorage.setItem('alec-favorites', JSON.stringify([song])), song);
+    await one.reload(); await one.getByRole('button', { name: '我喜欢的', exact: true }).click();
+    await expect(one.locator('.song-card')).toHaveCount(0);
+    await one.setViewportSize({ width: 390, height: 844 });
+    expect(await one.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await one.getByRole('button', { name: '导入本机游客收藏', exact: true }).click();
+    await expect(one.locator('.song-card')).toHaveCount(1);
+    await two.reload(); await two.getByRole('button', { name: '我喜欢的', exact: true }).click();
+    await expect(two.locator('.song-card')).toHaveCount(1);
+    await one.locator('.account-button').click(); await one.locator('#profileLogout').click();
+    await expect(one.locator('.account-button')).toHaveText('登录');
+    await expect(one.locator('.song-card')).toHaveCount(1);
+    expect(await one.evaluate(() => JSON.parse(localStorage.getItem('alec-favorites')).length)).toBe(1);
+  } finally { await Promise.all(contexts.map(c => c.close())); }
 });

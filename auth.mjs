@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import nodemailer from 'nodemailer';
 import path from 'node:path';
 import { publicAccount, configureAccount } from './account.mjs';
+import { configureFavorites } from './favorites.mjs';
 
 const derive = promisify(scrypt);
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -138,5 +139,6 @@ export function configureAuth(app, databasePath, { mailTransport, mediaDirectory
   }, 60_000);
   cleanup.unref();
   const closeAccount = configureAccount(app, { db, requireUser, setSession, transport, mediaDirectory });
+  configureFavorites(app, { db, requireUser });
   return { getUser, requireUser, close() { closeAccount(); clearInterval(cleanup); db.close(); } };
 }
