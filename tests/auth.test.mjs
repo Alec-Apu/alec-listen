@@ -162,3 +162,19 @@ test('收藏绑定账号、重复添加幂等、重启持久化且跨账号隔�
     assert.equal((await h.call('/api/favorites', null, anotherSession.cookie)).data.songs.length, 0);
   } finally { await h.close(); rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('歌单收藏跨会话保存且不同账号隔离', async () => {
+ const sent=[]; const h=await harness({async sendMail(m){sent.push(m)}});
+ try {
+  const cookies=[];
+  for(const email of ['playlist1@example.com','playlist2@example.com']) { await h.call('/api/auth/send-code',{email});const code=sent.at(-1).text.match(/\b\d{6}\b/)[0];cookies.push((await h.call('/api/auth/register',{email,code,name:'听友',password:'test-password-2026'})).cookie); }
+  const playlist={id:'4756780495',title:'收藏测试',cover:'https://qpic.y.qq.com/music_cover/test/300',count:100};
+  assert.equal((await h.call('/api/playlist-favorites')).status,401);
+  assert.equal((await h.call('/api/playlist-favorites',{action:'add',playlist},cookies[0])).data.playlists.length,1);
+  assert.equal((await h.call('/api/playlist-favorites',{action:'add',playlist},cookies[0])).data.playlists.length,1);
+  assert.equal((await h.call('/api/playlist-favorites',null,cookies[1])).data.playlists.length,0);
+  await h.call('/api/playlist-favorites',{action:'remove',playlist},cookies[1]);
+  assert.equal((await h.call('/api/playlist-favorites',null,cookies[0])).data.playlists[0].id,playlist.id);
+  assert.equal((await h.call('/api/playlist-favorites',{action:'remove',playlist},cookies[0])).data.playlists.length,0);
+ } finally {await h.close()}
+});

@@ -17,7 +17,7 @@ async function loginContext(context) {
 }
 test.afterAll(() => {
   const db = new DatabaseSync('data/accounts.sqlite3');
-  db.exec("DELETE FROM favorites WHERE user_id IN (SELECT id FROM users WHERE id LIKE 'browser-test-%'); DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE id LIKE 'browser-test-%'); DELETE FROM users WHERE id LIKE 'browser-test-%';");
+  db.exec("DELETE FROM playlist_favorites WHERE user_id IN (SELECT id FROM users WHERE id LIKE 'browser-test-%'); DELETE FROM favorites WHERE user_id IN (SELECT id FROM users WHERE id LIKE 'browser-test-%'); DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE id LIKE 'browser-test-%'); DELETE FROM users WHERE id LIKE 'browser-test-%';");
   db.close();
 });
 
@@ -263,4 +263,26 @@ test('账号收藏跨浏览器同步、切换账号隔离，游客收藏可手�
     await expect(one.locator('.song-card')).toHaveCount(1);
     expect(await one.evaluate(() => JSON.parse(localStorage.getItem('alec-favorites')).length)).toBe(1);
   } finally { await Promise.all(contexts.map(c => c.close())); }
+});
+
+test('每日推荐歌单与收藏歌单入口，游客收藏刷新保留',async({page,request})=>{
+ const first=await (await request.get('/api/recommend/playlists')).json();const again=await (await request.get('/api/recommend/playlists')).json();expect(first.playlists.length).toBeGreaterThan(0);expect(again).toEqual(first);
+ await page.goto('/');await page.locator('#discoverTypes').getByRole('button',{name:'每日推荐歌单',exact:true}).click();
+ await expect(page.getByRole('button',{name:'收藏歌单',exact:true}).first()).toBeVisible({timeout:30000});await page.getByRole('button',{name:'收藏歌单',exact:true}).first().click();
+ await expect(page.getByRole('button',{name:'取消收藏歌单',exact:true}).first()).toBeVisible();
+ await page.getByRole('button',{name:'我喜欢的',exact:true}).click();await page.locator('#collectionTypes').getByRole('button',{name:'收藏歌单',exact:true}).click();await expect(page.locator('.song-card')).toHaveCount(1);
+ await page.reload();await page.getByRole('button',{name:'我喜欢的',exact:true}).click();await page.locator('#collectionTypes').getByRole('button',{name:'收藏歌单',exact:true}).click();await expect(page.locator('.song-card')).toHaveCount(1);
+ await page.locator('.song-title').first().click();await expect(page.locator('#savePlaylist')).toHaveText('取消收藏歌单');await expect(page.locator('.song-meta').first()).toBeVisible();
+ await page.locator('#savePlaylist').click();await expect(page.locator('#savePlaylist')).toHaveText('收藏歌单');
+ await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('账号歌单收藏在另一浏览器可读且游客退出隔离',async({browser})=>{
+ const token=verifiedTestSession();const a=await browser.newContext(),b=await browser.newContext();
+ try{
+ for(const c of [a,b])await c.addCookies([{name:'alec_session',value:token,domain:'127.0.0.1',path:'/'}]);
+ const p=await a.newPage();await p.goto('/');await p.locator('#searchInput').fill('4756780495');await p.locator('#searchForm button').click();await expect(p.locator('#savePlaylist')).toHaveText('收藏歌单',{timeout:30000});await p.locator('#savePlaylist').click();await expect(p.locator('#savePlaylist')).toHaveText('取消收藏歌单');
+ const q=await b.newPage();await q.goto('/');await q.getByRole('button',{name:'我喜欢的',exact:true}).click();await q.locator('#collectionTypes').getByRole('button',{name:'收藏歌单',exact:true}).click();await expect(q.locator('.song-card')).toHaveCount(1);
+ await q.locator('.account-button').click();await q.locator('#profileLogout').click();await q.getByRole('button',{name:'我喜欢的',exact:true}).click();await expect(q.locator('.song-card')).toHaveCount(0);
+ }finally{await a.close();await b.close()}
 });

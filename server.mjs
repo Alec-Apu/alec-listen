@@ -103,6 +103,17 @@ async function resolveAudio(mid) {
   return { url: url.href, song, filename: `${song.artist} - ${song.title}.mp3` };
 }
 app.get('/api/health', (req, res) => res.json({ ok: true }));
+let dailyPlaylists;
+app.get('/api/recommend/playlists', async (req, res) => {
+  const date = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+  if (dailyPlaylists?.date !== date) {
+    const data = await upstream('/recommend/get_recommend_songlist?page=1&num=24', 600_000);
+    const playlists = (data.songlists || []).filter(p => /^\d{1,20}$/.test(String(p.id))).map(p => ({ id: String(p.id), title: p.title, cover: String(p.picurl || '').replace(/^http:/, 'https:'), artist: p.creator_nick || '', count: p.songnum }));
+    if (!playlists.length) throw new Error('今日歌单暂不可用，请稍后再试');
+    dailyPlaylists = { date, playlists };
+  }
+  res.json(dailyPlaylists);
+});
 app.get('/api/discover', async (req, res) => {
   const data = await upstream('/recommend/get_recommend_newsong', 10 * 60_000);
   res.json({ songs: remember(data.songs || []).slice(0, 24) });

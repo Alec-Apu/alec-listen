@@ -22,6 +22,7 @@ writeStorage('alec-background', background);
 
 let favorites = guestFavorites();
 let favoritesOwner, favoritesGeneration = 0, favoritesLoaded = false, favoritesTask = Promise.resolve();
+let playlistFavorites = [], collectionType = 'song', discoverType = 'song', playlistOwner, playlistGeneration = 0, playlistTask = Promise.resolve();
 let searchType = 'song', visiblePlaylists = [], activePlaylist = null;
 let view = 'discover', visibleSongs = [], discoverSongs = [], currentQuery = '', nextPage = -1, queryVersion = 0;
 let queue = [], currentIndex = -1, loadingVersion = 0, currentMid = '', playingState = false;
@@ -56,6 +57,7 @@ function updateAccount(user) {
   accountButton.title = user ? '个人中心 · ' + user.email : '登录或注册';
   if (user) writeStorage('alec-name', user.name);
   applyAppearance(user);
+  if (playlistOwner !== (user?.id || null)) syncPlaylistFavorites(user?.id || null);
   if (favoritesOwner !== (user?.id || null)) switchFavorites(user?.id || null);
 }
 function authView(mode) {
@@ -150,8 +152,10 @@ function guestFavorites() {
   return Array.isArray(stored) ? stored.filter(s => s && typeof s.mid === 'string').slice(0, 500) : [];
 }
 function renderFavorites() {
-  if (view === 'favorites') { visibleSongs = favorites; renderSongs(); }
-  else if (!(view === 'search' && searchType === 'playlist' && !activePlaylist)) renderSongs();
+  if (activePlaylist) { /* Keep the open playlist visible during account refresh. */ }
+  else if (view === 'favorites' && collectionType === 'playlist') { visiblePlaylists = playlistFavorites; renderPlaylists(); }
+  else if (view === 'favorites') { visibleSongs = favorites; renderSongs(); }
+  else if (!((view === 'search' && searchType === 'playlist') || (view === 'discover' && discoverType === 'playlist'))) renderSongs();
   $('#favoriteCurrent').classList.toggle('active', isFavorite(currentMid));
   const importButton = $('#importFavorites');
   if (importButton) importButton.hidden = view !== 'favorites' || !currentUser || !guestFavorites().length;
@@ -218,11 +222,12 @@ function renderSongs() {
     meta.append(buttonIcon('download', '下载音频', () => download(song)));
     card.append(cover, title, artist, meta); $('#songGrid').append(card);
   }
-  $('#loadMore').hidden = view !== 'search' || nextPage <= 0;
+  $('#loadMore').hidden = (!activePlaylist && view !== 'search') || nextPage <= 0;
 }
 async function showView(nextView) {
   view = nextView; activePlaylist = null;
   $('#searchTypes').hidden = view !== 'search';
+  $('#collectionTypes').hidden = view !== 'favorites'; $('#discoverTypes').hidden = view !== 'discover'; $('#savePlaylist').hidden = true;
   $('#importFavorites').hidden = view !== 'favorites' || !currentUser || !guestFavorites().length;
   for (const nav of document.querySelectorAll('[data-view]')) nav.classList.toggle('active', nav.dataset.view === view);
   $('#reload').hidden = view !== 'discover'; $('#playAll').hidden = view === 'search';
@@ -230,6 +235,9 @@ async function showView(nextView) {
   if (view === 'favorites') {
     await authReady; if (currentUser) refreshFavorites(); await favoritesTask;
     if (view !== 'favorites') return;
+    await playlistTask;
+    if (view !== 'favorites') return;
+    if (collectionType === 'playlist') { ++queryVersion; title.textContent = '收藏歌单'; visibleSongs = []; visiblePlaylists = playlistFavorites; nextPage = -1; renderPlaylists(); return; }
     ++queryVersion; title.textContent = '我喜欢的'; title.append(text('span', '把喜欢的旋律留在这里')); eyebrow.textContent = 'YOUR PERSONAL COLLECTION';
     visibleSongs = favorites; nextPage = -1; renderSongs();
   } else if (view === 'search') {
@@ -237,6 +245,7 @@ async function showView(nextView) {
     if (currentQuery) await search(currentQuery);
     else { ++queryVersion; visibleSongs = []; empty('输入歌名或歌手，发现你的下一首喜欢。'); $('#loadMore').hidden = true; $('#searchInput').focus(); }
   } else {
+    if (discoverType === 'playlist') { const version = ++queryVersion; loading(); title.textContent = '每日推荐歌单'; eyebrow.textContent = 'DAILY PLAYLISTS'; try { const data = await api('/recommend/playlists'); if (version !== queryVersion) return; visibleSongs = []; visiblePlaylists = data.playlists; nextPage = -1; title.append(text('span', data.date + ' · QQ 音乐精选')); renderPlaylists(); } catch(error) { if (version === queryVersion) empty(error.message); } return; }
     title.textContent = '今日新声'; title.append(text('span', '每一首，都是新的相遇')); eyebrow.textContent = 'FIND YOUR NEXT FAVORITE';
     const version = ++queryVersion; loading();
     try {
@@ -247,6 +256,7 @@ async function showView(nextView) {
   }
 }
 async function search(query, page = 1) {
+  activePlaylist = null; $('#savePlaylist').hidden = true;
   const version = ++queryVersion; currentQuery = query; $('#searchInput').value = query;
   $('#sectionTitle').textContent = '搜索 · ' + query; $('#loadMore').hidden = true;
   if (page === 1) loading();
@@ -270,9 +280,11 @@ function renderPlaylists() {
     const cover = text('div', '', 'song-cover'); cover.append(image(playlist));
     cover.append(buttonIcon('play', '打开歌单 ' + playlist.title, () => openPlaylist(playlist), 'circle cover-play'));
     const title = text('button', playlist.title, 'song-title'); title.onclick = () => openPlaylist(playlist);
-    card.append(cover, title, text('div', playlist.artist + ' · ' + playlist.count + ' 首', 'song-artist')); $('#songGrid').append(card);
+    const meta = text('div', '', 'song-meta'); meta.append(text('span', playlist.count + ' 首'), buttonIcon('heart', playlistFavorites.some(p => p.id === playlist.id) ? '取消收藏歌单' : '收藏歌单', () => togglePlaylistFavorite(playlist), 'icon-button' + (playlistFavorites.some(p => p.id === playlist.id) ? ' liked' : '')));
+    card.append(cover, title, text('div', playlist.artist, 'song-artist'), meta); $('#songGrid').append(card);
   }
   $('#loadMore').hidden = nextPage <= 0;
+  $('#savePlaylist').hidden = true;
 }
 async function openPlaylist(playlist, page = 1) {
   const version = ++queryVersion; activePlaylist = playlist;
@@ -281,7 +293,8 @@ async function openPlaylist(playlist, page = 1) {
     const data = await api('/playlists/' + encodeURIComponent(playlist.id) + '?page=' + page);
     if (version !== queryVersion) return;
     visibleSongs = page === 1 ? data.songs : [...visibleSongs, ...data.songs]; nextPage = data.nextPage;
-    $('#sectionTitle').textContent = data.title || playlist.title; $('#playAll').hidden = false;
+    activePlaylist = { ...playlist, title: data.title || playlist.title, count: data.total || playlist.count };
+    $('#sectionTitle').textContent = activePlaylist.title; $('#playAll').hidden = false; updateSavePlaylist();
     renderSongs();
   } catch (error) { if (version === queryVersion) { empty(error.message); $('#loadMore').hidden = true; } }
 }
@@ -293,6 +306,36 @@ for (const [type, label] of [['song', '歌曲'], ['playlist', '歌单']]) {
 }
 // Keep search tabs above both results and errors, regardless of grid ordering.
 $('#songGrid').parentElement.insertBefore(searchTypes, $('#contentStatus'));
+function localPlaylistFavorites() { const value = readStorage('alec-playlist-favorites', []); return Array.isArray(value) ? value.filter(p => p && /^\d{1,20}$/.test(String(p.id))).slice(0, 200) : []; }
+function updateSavePlaylist() {
+  const button = $('#savePlaylist'); if (!button) return;
+  button.hidden = !activePlaylist;
+  button.textContent = playlistFavorites.some(p => p.id === activePlaylist?.id) ? '取消收藏歌单' : '收藏歌单';
+}
+function syncPlaylistFavorites(owner) {
+  playlistOwner = owner; const generation = ++playlistGeneration;
+  playlistFavorites = owner ? [] : localPlaylistFavorites(); updateSavePlaylist();
+  playlistTask = owner ? api('/playlist-favorites').then(data => { if (generation !== playlistGeneration) return; playlistFavorites = data.playlists; updateSavePlaylist(); if (view === 'favorites' && collectionType === 'playlist' && !activePlaylist) { visiblePlaylists = playlistFavorites; renderPlaylists(); } }).catch(error => { if (generation === playlistGeneration) toast('歌单收藏同步失败：' + error.message); }) : Promise.resolve();
+}
+async function togglePlaylistFavorite(playlist) {
+  await authReady; const generation = playlistGeneration;
+  playlistTask = playlistTask.then(async () => {
+    if (generation !== playlistGeneration) return;
+    const exists = playlistFavorites.some(p => p.id === playlist.id);
+    if (currentUser) { const data = await api('/playlist-favorites', { action: exists ? 'remove' : 'add', playlist }); if (generation !== playlistGeneration) return; playlistFavorites = data.playlists; }
+    else { if (!exists && playlistFavorites.length >= 200) throw Error('最多收藏 200 个歌单'); playlistFavorites = exists ? playlistFavorites.filter(p => p.id !== playlist.id) : [playlist, ...playlistFavorites]; writeStorage('alec-playlist-favorites', playlistFavorites); }
+    updateSavePlaylist();
+    if (!activePlaylist) { if (view === 'favorites') visiblePlaylists = playlistFavorites; renderPlaylists(); }
+    toast(exists ? '已取消收藏歌单' : '已收藏歌单');
+  }).catch(error => { if (generation === playlistGeneration) toast(error.message); });
+  await playlistTask;
+}
+const savePlaylist = text('button', '收藏歌单', 'soft'); savePlaylist.id = 'savePlaylist'; savePlaylist.hidden = true; savePlaylist.onclick = () => activePlaylist && togglePlaylistFavorite(activePlaylist); $('#playAll').before(savePlaylist);
+for (const [id, items] of [['collectionTypes', [['song','喜欢的歌曲'],['playlist','收藏歌单']]], ['discoverTypes', [['song','今日新声'],['playlist','每日推荐歌单']]]]) {
+  const group = text('div', '', 'search-types'); group.id = id; group.hidden = true;
+  for (const [type,label] of items) { const button = text('button', label, 'soft' + (type === 'song' ? ' active' : '')); button.onclick = () => { if (id === 'collectionTypes') { collectionType = type; if (currentUser) syncPlaylistFavorites(currentUser.id); } else discoverType = type; for (const b of group.children) b.classList.toggle('active', b === button); showView(id === 'collectionTypes' ? 'favorites' : 'discover'); }; group.append(button); }
+  $('#contentStatus').before(group);
+}
 function currentSong() { return queue[currentIndex]; }
 function renderPlayer() {
   const song = currentSong();
@@ -565,7 +608,7 @@ importFavorites.onclick = async () => {
   }).catch(error => { if (generation === favoritesGeneration) { renderFavorites(); toast('导入未完成：' + error.message); } });
   await favoritesTask; importFavorites.disabled = false;
 };
-window.addEventListener('focus', refreshFavorites);
+window.addEventListener('focus', () => { refreshFavorites(); if (currentUser) syncPlaylistFavorites(currentUser.id); });
 window.addEventListener('storage', event => { if (event.key === 'alec-favorites' && !currentUser) refreshFavorites(); });
 showView('discover');
 const invitation = new URLSearchParams(location.hash.slice(1));
