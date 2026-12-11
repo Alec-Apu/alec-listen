@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs';
 import { configureAuth } from './auth.mjs';
+import { playlistIdFromInput } from './playlist-input.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 8789);
@@ -107,10 +108,16 @@ app.get('/api/discover', async (req, res) => {
   res.json({ songs: remember(data.songs || []).slice(0, 24) });
 });
 app.get('/api/search', async (req, res) => {
-  const q = String(req.query.q || '').trim().slice(0, 120);
+  const q = String(req.query.q || '').trim().slice(0, 1500);
   if (!q) return res.json({ songs: [], nextPage: -1, total: 0 });
   const page = Math.max(1, Math.min(100, Number(req.query.page) || 1));
   const playlist = req.query.type === 'playlist';
+  const playlistId = playlistIdFromInput(q);
+  if (playlistId) {
+    const data = await upstream('/songlist/' + playlistId + '/detail?num=100&page=1');
+    const info = data.info || {};
+    return res.json({ playlists: [{ id: playlistId, title: info.title || 'QQ 音乐歌单', cover: String(info.picurl || '').replace(/^http:/, 'https:'), artist: info.creator?.nick || '', count: data.total || data.songs?.length || 0 }], nextPage: -1, total: 1, directPlaylist: true });
+  }
   try {
     const data = await upstream('/search/search_by_type?' + new URLSearchParams({ keyword: q, search_type: playlist ? '3' : '0', num: '24', page: String(page), highlight: 'false' }));
     res.json(playlist ? { playlists: (data.songlist || []).map(p => ({ id: String(p.id), title: p.title, cover: String(p.picurl || '').replace(/^http:/, 'https:'), artist: p.nickname || '', count: p.songnum })), nextPage: data.nextpage, total: data.total_num } : { songs: remember(data.song || []), nextPage: data.nextpage, total: data.total_num });

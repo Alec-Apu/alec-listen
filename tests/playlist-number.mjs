@@ -1,0 +1,3 @@
+import {chromium,expect} from '@playwright/test';
+const base=process.env.TEST_BASE_URL||'http://127.0.0.1:8789';const browser=await chromium.launch({channel:'msedge',headless:true});
+try{const p=await browser.newPage();for(const q of ['4756780495','https://y.qq.com/n/ryqq/playlist/4756780495']){await p.goto(base);await p.locator('#searchInput').fill(q);await p.locator('#searchForm button').click();await expect(p.locator('.song-meta').first()).toBeVisible({timeout:30000});await expect(p.locator('#playAll')).toBeVisible();console.log('Opened playlist:',q)}await p.locator('#playAll').click();await expect(p.locator('#queueCount')).not.toHaveText('0');console.log('Playlist queue populated')}finally{await browser.close()}

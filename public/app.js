@@ -253,6 +253,11 @@ async function search(query, page = 1) {
   try {
     const data = await api('/search?' + new URLSearchParams({ q: query, page: String(page), type: searchType }));
     if (version !== queryVersion) return;
+    if (data.directPlaylist) {
+      searchType = 'playlist'; visiblePlaylists = data.playlists;
+      for (const button of searchTypes.children) button.classList.toggle('active', button.textContent === '歌单');
+      await openPlaylist(data.playlists[0]); return;
+    }
     if (searchType === 'playlist') { visibleSongs = []; visiblePlaylists = page === 1 ? data.playlists : [...visiblePlaylists, ...data.playlists]; nextPage = data.nextPage; renderPlaylists(); return; }
     visibleSongs = page === 1 ? data.songs : [...visibleSongs, ...data.songs]; nextPage = data.nextPage; renderSongs();
   } catch (error) { if (version === queryVersion) { if (page === 1) empty(error.message); else { toast(error.message); $('#loadMore').hidden = false; } } }
