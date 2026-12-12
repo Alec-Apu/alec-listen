@@ -147,6 +147,12 @@ app.get('/api/playlists/:id', async (req, res) => {
   const data = await upstream('/songlist/' + req.params.id + '/detail?' + new URLSearchParams({ num: '100', page: String(page) }));
   res.json({ title: data.info?.title || '歌单', songs: remember(data.songs || []), total: data.total, nextPage: data.hasmore ? page + 1 : -1 });
 });
+app.get('/api/lyrics/:mid', async (req, res) => {
+  const { mid } = req.params;
+  if (!validMid(mid)) return res.status(400).json({ error: '歌曲编号无效' });
+  const data = await upstream(`/song/${mid}/lyric`, 600_000);
+  res.json({ lyric: data?.lyric || '' });
+});
 app.get('/api/audio/:mid', async (req, res) => {
   const audio = await resolveAudio(req.params.mid);
   res.set('Cache-Control', 'no-store').json({ url: audio.url });

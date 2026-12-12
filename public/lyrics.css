@@ -1,0 +1,46 @@
+#playerCover { cursor: pointer; }
+.show-lyrics { overflow: hidden; }
+[data-theme=light] .show-lyrics :is(.navbar,.player) { background: #ffffffbf; }
+#poster {
+  position: fixed; inset: 0; z-index: 25; overflow: hidden;
+  background: #212024; color: white;
+}
+#poster::before {
+  content: ''; position: absolute; inset: -15%; z-index: -1;
+  background: var(--art) center/cover; filter: blur(80px) brightness(.32);
+}
+#posterClose { position: absolute; right: 4%; top: 93px; width: 40px; height: 40px; color: white; z-index: 1; }
+.poster-layout {
+  position: absolute; inset: 125px 9% 135px; max-width: 920px; margin: auto;
+  display: grid; grid-template-columns: min(280px,32%,38dvh) 1fr; gap: 7%;
+  grid-template-rows: 100%;
+}
+.poster-info { text-align: center; overflow-wrap: anywhere; }
+.poster-info img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 15px; box-shadow: 0 14px 40px #0002; }
+.poster-info h2 { font-size: 21px; margin: 18px 0 6px; }
+.poster-info span { color: #ffffffad; font-size: 14px; }
+#lines {
+  position: relative; overflow: auto; scrollbar-width: none; overscroll-behavior: contain;
+  mask-image: linear-gradient(transparent, black 14% 86%, transparent);
+  white-space: pre-line; overflow-wrap: anywhere; font-size: 18px; line-height: 1.55;
+}
+#lines::before, #lines::after { content: ''; display: block; height: calc(50% - 22px); }
+#lines button {
+  display: block; width: 100%; text-align: left; font: inherit; font-weight: 600;
+  color: #ffffff80; padding: 9px 0; transition: color .22s; overflow-wrap: anywhere;
+}
+#lines button:hover { color: #ffffffce; }
+#lines button[aria-current] { color: white; text-shadow: 0 2px 14px #0004; }
+@media(max-width:760px), (max-height:540px) {
+  .poster-layout { inset: 90px 7% calc(150px + env(safe-area-inset-bottom)); grid-template-columns: 100%; grid-template-rows: auto 1fr; gap: 12px; }
+  .poster-info { display: flex; align-items: center; gap: 16px; text-align: left; padding-right: 38px; }
+  .poster-info img { width: min(23vw,100px,16dvh); }
+  .poster-info h2 { margin: 0 0 4px; font-size: 18px; }
+  .poster-info h2, .poster-info span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #lines { font-size: 16px; }
+}
+@media(max-height:540px) {
+  .poster-layout { top: 82px; bottom: 142px; display: block; }
+  .poster-info { display: none; }
+  #lines { width: 92%; height: 100%; }
+}

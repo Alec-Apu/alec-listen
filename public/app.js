@@ -1,3 +1,4 @@
+import { setupLyrics } from './lyrics.js';
 import { initializeProfile, applyAppearance } from './profile.js';
 const $ = selector => document.querySelector(selector);
 const baseURL = new URL('./', location.href);
@@ -337,8 +338,13 @@ for (const [id, items] of [['collectionTypes', [['song','喜欢的歌曲'],['pla
   $('#contentStatus').before(group);
 }
 function currentSong() { return queue[currentIndex]; }
+function seekTo(position) {
+  if (room) send({ type: 'seek', position }); else audio.currentTime = position;
+}
+const updateLyrics = setupLyrics(audio, api, seekTo);
 function renderPlayer() {
   const song = currentSong();
+  updateLyrics(song);
   if ('mediaSession' in navigator && 'MediaMetadata' in window) {
     navigator.mediaSession.metadata = song ? new MediaMetadata({ title: song.title, artist: song.artist, album: song.album, artwork: [{ src: song.cover }] }) : null;
   }
@@ -558,7 +564,7 @@ $('#volume').oninput = () => { audio.volume = Number($('#volume').value); writeS
 $('#seek').onchange = () => {
   if (!currentSong()) return;
   const position = Number($('#seek').value) / 100 * (audio.duration || currentSong().duration);
-  if (room) send({ type: 'seek', position }); else audio.currentTime = position;
+  seekTo(position);
 };
 audio.addEventListener('play', () => { playingState = true; renderPlayback(); });
 audio.addEventListener('pause', () => { playingState = false; renderPlayback(); });
